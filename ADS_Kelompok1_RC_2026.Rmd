@@ -1,0 +1,108 @@
+---
+title: "TUGAS BESAR ANALISIS DATA STATISTIK KELOMPK 1 RC"
+author: "KELOMPOK 1 AYAM JAGO"
+date: "2026-11-30"
+output: html_document
+---
+```{r}
+library(readxl)
+library(tidyverse)
+library(e1071)
+library(knitr)
+
+warna <- c(RA = "#2F6FDE", RB = "#E07B1F", RC = "#1F9D6B")
+
+data <- read_excel("DATASET TUBES ADS.xlsx", sheet = "Nilai ADS perkelas")
+colnames(data) <- c("RA", "RB", "RC")
+
+data_long <- data %>%
+  pivot_longer(cols = everything(), names_to = "kelas", values_to = "nilai") %>%
+  drop_na()
+
+RA <- na.omit(data$RA)
+RB <- na.omit(data$RB)
+RC <- na.omit(data$RC)
+
+#2.STATISTIKA DESKRIPTIF
+deskriptif <- data_long %>%
+  group_by(kelas) %>%
+  summarise(n = n(), rata2 = mean(nilai), median = median(nilai),
+            sd = sd(nilai), minimum = min(nilai), maksimum = max(nilai),
+            skewness = skewness(nilai, type = 2))
+
+kable(deskriptif, digits = 2,
+      col.names = c("Kelas", "n", "Rata-rata", "Median", "SD",
+                    "Minimum", "Maksimum", "Skewness"))
+
+#3.DETEKSI OUTLIER (ATURAN IQR)
+outlier <- data_long %>%
+  group_by(kelas) %>%
+  mutate(q1 = quantile(nilai, 0.25), q3 = quantile(nilai, 0.75),
+         batas_bawah = q1 - 1.5 * (q3 - q1),
+         batas_atas  = q3 + 1.5 * (q3 - q1)) %>%
+  filter(nilai < batas_bawah | nilai > batas_atas)
+
+outlier %>% count(kelas, name = "jumlah_outlier") %>% kable()
+
+#4.BOXPLOT
+ggplot(data_long, aes(x = kelas, y = nilai, fill = kelas)) +
+  geom_boxplot() +
+  scale_fill_manual(values = warna) +
+  labs(title = "Sebaran Nilai ADS per Kelas", x = "Kelas", y = "Nilai Akhir") +
+  theme_minimal() + theme(legend.position = "none")
+ggsave("boxplot.png", width = 7, height = 4, dpi = 300)
+
+#5.SELANG KEPERCAYAAN 95% RATA-RATA (SATU POPULASI)
+ci_mean <- data_long %>%
+  group_by(kelas) %>%
+  summarise(rata2 = mean(nilai),
+            bawah = t.test(nilai, conf.level = 0.95)$conf.int[1],
+            atas  = t.test(nilai, conf.level = 0.95)$conf.int[2])
+
+kable(ci_mean, digits = 2,
+      col.names = c("Kelas", "Rata-rata", "Batas Bawah", "Batas Atas"))
+
+#6.SELANG KEPERCAYAAN 95% SIMPANGAN BAKU (SATU POPULASI)
+ci_sd <- function(x, level = 0.95) {
+  n <- length(x); s <- sd(x); alpha <- 1 - level
+  c(sd = s,
+    bawah = sqrt((n - 1) * s^2 / qchisq(1 - alpha / 2, n - 1)),
+    atas  = sqrt((n - 1) * s^2 / qchisq(alpha / 2, n - 1)))
+}
+
+ci_sd_tabel <- rbind(RA = ci_sd(RA), RB = ci_sd(RB), RC = ci_sd(RC))
+kable(ci_sd_tabel, digits = 2, col.names = c("SD", "Batas Bawah", "Batas Atas"))
+
+#7.SELANG KEPERCAYAAN 95% SELISIH RATA-RATA (DUA POPULASI, WELCH)
+selisih_ci <- function(x, y) {
+  hasil <- t.test(x, y, var.equal = FALSE, conf.level = 0.95)
+  c(selisih = mean(x) - mean(y), bawah = hasil$conf.int[1], atas = hasil$conf.int[2])
+}
+
+selisih <- rbind("RA - RB" = selisih_ci(RA, RB),
+                 "RA - RC" = selisih_ci(RA, RC),
+                 "RB - RC" = selisih_ci(RB, RC))
+
+kable(selisih, digits = 2, col.names = c("Selisih", "Batas Bawah", "Batas Atas"))
+
+#8.GRAFIK SELANG KEPERCAYAAN RATA-RATA
+ggplot(ci_mean, aes(x = rata2, y = kelas, color = kelas)) +
+  geom_pointrange(aes(xmin = bawah, xmax = atas), linewidth = 1) +
+  scale_color_manual(values = warna) +
+  labs(title = "Rata-rata Nilai ADS dan Selang Kepercayaan 95%",
+       x = "Nilai Akhir", y = "Kelas") +
+  theme_minimal() + theme(legend.position = "none")
+ggsave("ci_rata2.png", width = 7, height = 4, dpi = 300)
+
+#9.GRAFIK SELANG KEPERCAYAAN SELISIH
+selisih_df <- data.frame(pasangan = rownames(selisih), selisih)
+
+ggplot(selisih_df, aes(x = selisih, y = pasangan)) +
+  geom_pointrange(aes(xmin = bawah, xmax = atas), linewidth = 1) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  labs(title = "Selisih Rata-rata Nilai ADS Antarkelas (Selang Kepercayaan 95%)",
+       x = "Selisih Nilai", y = "Pasangan Kelas") +
+  theme_minimal()
+ggsave("ci_selisih.png", width = 7, height = 4, dpi = 300)
+```
+
